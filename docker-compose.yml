@@ -39,6 +39,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-muse}:${POSTGRES_PASSWORD:-muse_dev_pass}@postgres:5432/${POSTGRES_DB:-muse_agent}
       REDIS_URL: redis://redis:6379/0
       MCP_URL: http://mcp-tools:8001/mcp
+      MCP_API_KEY: ${MCP_API_KEY:-change-me-mcp-key}
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
       ARTIFACTS_DIR: /artifacts
     volumes:
@@ -54,6 +55,8 @@ services:
     build:
       context: ./services/mcp-tools
     container_name: muse_mcp_tools
+    environment:
+      MCP_API_KEY: ${MCP_API_KEY:-change-me-mcp-key}
     expose:
       - "8001"
     restart: unless-stopped
