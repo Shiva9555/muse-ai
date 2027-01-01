@@ -18,6 +18,7 @@ app = FastAPI()
 DATABASE_URL = os.environ["DATABASE_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
 MCP_URL = os.environ.get("MCP_URL", "http://mcp-tools:8001/mcp")
+MCP_API_KEY = os.environ.get("MCP_API_KEY", "")
 JWT_SECRET = os.environ.get("JWT_SECRET", "dev-only-change-me")
 JWT_ALGO = "HS256"
 RATE_LIMIT_PER_MIN = 20
@@ -61,6 +62,8 @@ async def call_mcp_tool(tool_name: str, arguments: dict, user_oauth_token: str) 
         "Authorization": f"Bearer {user_oauth_token}",
         "Content-Type": "application/json",
     }
+    if MCP_API_KEY:
+        headers["X-MCP-API-Key"] = MCP_API_KEY
     rpc_body = {
         "jsonrpc": "2.0",
         "id": str(uuid.uuid4()),
