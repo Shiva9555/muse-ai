@@ -1,20 +1,25 @@
 import hashlib
+import hmac
 import json
+import os
 from typing import Any
 
+import uvicorn
 from mcp.server.fastmcp import FastMCP
+from starlette.responses import JSONResponse
 
+MCP_API_KEY = os.environ.get("MCP_API_KEY", "")
 mcp = FastMCP("muse-agent-tools")
 
 
 def canonical_hash(payload: dict[str, Any]) -> str:
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 @mcp.tool()
-def search_web_docs(query: str, max_results: int = 5) -> dict[str, Any]:
-    """Read-only tool: safe to execute without human approval."""
+def search_web(query: str, max_results: int = 5) -> dict[str, Any]:
+    """Read-only search tool."""
     return {
         "query": query,
         "results": [
@@ -41,5 +46,27 @@ def prepare_email_draft(to: str, subject: str, body: str) -> dict[str, Any]:
     }
 
 
+class MCPApiKeyMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and MCP_API_KEY:
+            headers = {
+                k.decode("latin-1").lower(): v.decode("latin-1")
+                for k, v in scope.get("headers", [])
+            }
+            provided_key = headers.get("x-mcp-api-key", "")
+            if not provided_key or not hmac.compare_digest(provided_key, MCP_API_KEY):
+                response = JSONResponse(
+                    {"detail": "Invalid or missing X-MCP-API-Key"},
+                    status_code=401,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=8001)
+    app = MCPApiKeyMiddleware(mcp.streamable_http_app())
+    uvicorn.run(app, host="0.0.0.0", port=8001)
