@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: muse_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-muse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-muse_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-muse_agent}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-muse} -d ${POSTGRES_DB:-muse_agent}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: muse_redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  agent-api:
+    build:
+      context: ./services/agent-api
+    container_name: muse_agent_api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-muse}:${POSTGRES_PASSWORD:-muse_dev_pass}@postgres:5432/${POSTGRES_DB:-muse_agent}
+      REDIS_URL: redis://redis:6379/0
+      MCP_URL: http://mcp-tools:8001/mcp
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      ARTIFACTS_DIR: /artifacts
+    volumes:
+      - artifacts:/artifacts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mcp-tools:
+    build:
+      context: ./services/mcp-tools
+    container_name: muse_mcp_tools
+    expose:
+      - "8001"
+    restart: unless-stopped
+
+  browser-runner:
+    build:
+      context: ./workers/browser-runner
+    container_name: muse_browser_runner
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-muse}:${POSTGRES_PASSWORD:-muse_dev_pass}@postgres:5432/${POSTGRES_DB:-muse_agent}
+      REDIS_URL: redis://redis:6379/0
+      ARTIFACTS_DIR: /artifacts
+      ALLOWED_DOMAINS: ${ALLOWED_DOMAINS:-example.com,wikipedia.org}
+    volumes:
+      - artifacts:/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    user: "1001:1001"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/pwuser/.cache
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: "1536m"
+    pids_limit: 256
+    ipc: private
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  artifacts:
